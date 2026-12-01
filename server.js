@@ -44,7 +44,6 @@ function parseNames(raw) {
 function getClientIp(req) {
   const forwarded = req.headers["x-forwarded-for"];
   if (typeof forwarded === "string" && forwarded.trim()) {
-    // Перша адреса у списку — реальний клієнт, далі йдуть проксі
     return forwarded.split(",")[0].trim();
   }
 
@@ -54,17 +53,15 @@ function getClientIp(req) {
   }
 
   const raw = req.socket?.remoteAddress || req.connection?.remoteAddress || "unknown";
-  // Прибираємо префікс IPv6-mapped IPv4 (наприклад "::ffff:192.168.1.10" -> "192.168.1.10")
   return raw.startsWith("::ffff:") ? raw.slice(7) : raw;
 }
 
 const PORT = Number(process.env.PORT || 3001);
 const POLL_INTERVAL_SEC = Math.max(10, Number(process.env.POLL_INTERVAL_SEC || 65));
-const LUX_BASE_URL = (process.env.LUX_BASE_URL || "").trim().replace(/\/$/, "");
+const LUX_BASE_URL = (process.env.LUX_BASE_URL || "https://eu.luxpowertek.com").trim().replace(/\/$/, "");
 const LUX_USERNAME = (process.env.LUX_USERNAME || "").trim();
 const LUX_PASSWORD = (process.env.LUX_PASSWORD || "").trim();
 const CONTROL_TOKEN = (process.env.CONTROL_TOKEN || "").trim();
-
 
 const SERIALS = (process.env.INVERTER_SERIALS || "")
   .split(/[\n,;]+/)
@@ -73,7 +70,6 @@ const SERIALS = (process.env.INVERTER_SERIALS || "")
 
 const NAMES = parseNames(process.env.INVERTER_NAMES);
 
-// Стан та кеш у пам'яті процесу
 const state = {
   pollActive: true,
   updatedAt: null,
@@ -118,7 +114,7 @@ async function loginLuxpower(forceRefresh = false) {
   }
 
   state.cookie = cookieStr;
-  state.cookieExpiresAt = now + 6 * 60 * 60 * 1000; // 6 годин
+  state.cookieExpiresAt = now + 6 * 60 * 60 * 1000;
   return state.cookie;
 }
 
@@ -173,7 +169,7 @@ async function pollInverters(force = false) {
 
     state.inverters = nextInverters;
     state.updatedAt = new Date().toISOString();
-	const nowFormatted = new Date().toLocaleString("uk-UA", { hour12: false });
+    const nowFormatted = new Date().toLocaleString("uk-UA", { hour12: false });
     console.log(`Luxpower опитано: ${nowFormatted} (інверторів: ${nextInverters.length})`);
   } finally {
     state.isPollingNow = false;
@@ -213,8 +209,19 @@ function sendJson(res, statusCode, payload) {
   res.end(JSON.stringify(payload));
 }
 
+function serveIndexHtml(res) {
+  const htmlPath = path.join(__dirname, "index.html");
+  if (!fs.existsSync(htmlPath)) {
+    res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+    return res.end("index.html not found");
+  }
+  res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+  fs.createReadStream(htmlPath).pipe(res);
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || "/", `http://localhost:${PORT}`);
+  const pathname = url.pathname.replace(/\/+$/, "") || "/";
 
   if (req.method === "OPTIONS") {
     res.writeHead(204, {
@@ -225,12 +232,24 @@ const server = http.createServer(async (req, res) => {
     return res.end();
   }
 
+  // Звичайний GET на / без ?action=... віддає index.html
+  if (req.method === "GET" && pathname === "/" && !url.searchParams.has("action")) {
+    return serveIndexHtml(res);
+  }
+
+  const isApiPath = pathname === "/api";
+  const hasActionParam = url.searchParams.has("action");
+
+  if (!isApiPath && !hasActionParam) {
+    return sendJson(res, 404, { ok: false, error: "Not found" });
+  }
+
   const action = url.searchParams.get("action") || "ext";
 
   if (action === "ext" || action === "data") {
     const nowFormatted = new Date().toLocaleString("uk-UA", { hour12: false });
     const ip = getClientIp(req);
-    console.log(`Запит: ${nowFormatted} | IP: ${ip} | action: ${action}`);
+    console.log(`Запит: ${nowFormatted} | IP: ${ip} | path: ${pathname} | action: ${action}`);
     return sendJson(res, 200, {
       ok: true,
       updatedAt: state.updatedAt,
@@ -261,6 +280,6 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`Luxpower local server running at http://localhost:${PORT}/?action=ext`);
+  console.log(`Luxpower server running at http://localhost:${PORT}/ (HTML) and /api (JSON)`);
   startLoop();
 });
