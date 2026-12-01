@@ -55,7 +55,72 @@ function getClientIp(req) {
   const raw = req.socket?.remoteAddress || req.connection?.remoteAddress || "unknown";
   return raw.startsWith("::ffff:") ? raw.slice(7) : raw;
 }
+function detectBrowser(req) {
+  const ua = String(req.headers["user-agent"] || "").trim();
+  if (!ua) return "Unknown";
 
+  const lower = ua.toLowerCase();
+
+  // Спочатку перевіряємо браузери на базі Chromium, які містять "chrome" і "safari" у рядку
+  if (lower.includes("edg/") || lower.includes("edga/") || lower.includes("edgios/")) {
+    return "Edge";
+  }
+  if (lower.includes("opr/") || lower.includes("opera")) {
+    return "Opera";
+  }
+  if (lower.includes("yabrowser")) {
+    return "Yandex";
+  }
+  if (lower.includes("brave")) {
+    return "Brave";
+  }
+  if (lower.includes("vivaldi")) {
+    return "Vivaldi";
+  }
+  if (lower.includes("firefox") || lower.includes("fxios")) {
+    return "Firefox";
+  }
+  if (lower.includes("chrome") || lower.includes("crios")) {
+    return "Chrome";
+  }
+  if (lower.includes("safari")) {
+    return "Safari";
+  }
+  if (lower.includes("curl")) {
+    return "curl";
+  }
+
+  return "Other";
+}
+function detectOs(req) {
+  const hintPlatform = String(req.headers["sec-ch-ua-platform"] || "")
+    .replace(/^"+|"+$/g, "")
+    .trim()
+    .toLowerCase();
+
+  if (hintPlatform === "windows") return "Windows";
+  if (hintPlatform === "android") return "Android";
+  if (hintPlatform === "ios") return "iOS";
+  if (hintPlatform === "macos") return "macOS";
+  if (hintPlatform === "linux") return "Linux";
+  if (hintPlatform === "chrome os") return "ChromeOS";
+
+  const ua = String(req.headers["user-agent"] || "").trim();
+  if (!ua) return "Unknown";
+
+  const lower = ua.toLowerCase();
+
+  if (lower.includes("android")) return "Android";
+  if (lower.includes("iphone") || lower.includes("ipad") || lower.includes("ipod")) {
+    return "iOS";
+  }
+  if (lower.includes("windows")) return "Windows";
+  if (lower.includes("mac os") || lower.includes("macintosh")) return "macOS";
+  if (lower.includes("cros")) return "ChromeOS";
+  if (lower.includes("linux")) return "Linux";
+
+  return "Other";
+}
 const PORT = Number(process.env.PORT || 3001);
 const POLL_INTERVAL_SEC = Math.max(10, Number(process.env.POLL_INTERVAL_SEC || 65));
 const LUX_BASE_URL = (process.env.LUX_BASE_URL || "https://eu.luxpowertek.com").trim().replace(/\/$/, "");
@@ -220,9 +285,13 @@ function serveIndexHtml(res) {
 }
 
 const server = http.createServer(async (req, res) => {
+  const nowFormatted = new Date().toLocaleString("uk-UA", { hour12: false });
   const url = new URL(req.url || "/", `http://localhost:${PORT}`);
   const pathname = url.pathname.replace(/\/+$/, "") || "/";
-
+  const ip = getClientIp(req);
+  const browser = detectBrowser(req);
+  const os = detectOs(req);
+  
   if (req.method === "OPTIONS") {
     res.writeHead(204, {
       "Access-Control-Allow-Origin": "*",
@@ -234,6 +303,7 @@ const server = http.createServer(async (req, res) => {
 
   // Звичайний GET на / без ?action=... віддає index.html
   if (req.method === "GET" && pathname === "/" && !url.searchParams.has("action")) {
+    console.log(`Запит: ${nowFormatted} | IP: ${ip} | ${browser} / ${os} | action: GET`);
     return serveIndexHtml(res);
   }
 
@@ -246,10 +316,28 @@ const server = http.createServer(async (req, res) => {
 
   const action = url.searchParams.get("action") || "ext";
 
-  if (action === "ext" || action === "data") {
-    const nowFormatted = new Date().toLocaleString("uk-UA", { hour12: false });
-    const ip = getClientIp(req);
-    console.log(`Запит: ${nowFormatted} | IP: ${ip} | path: ${pathname} | action: ${action}`);
+  if (action === "start") {
+    if (!isAuthorized(url)) return sendJson(res, 401, { ok: false, error: "Unauthorized" });
+    startLoop();
+    console.log(`Запит: ${nowFormatted} | IP: ${ip} | ${browser} / ${os} | action: ${action}`);
+    return sendJson(res, 200, { ok: true, updatedAt: new Date().toISOString(), text: "Опитування запущено" });
+  }
+
+  if (action === "stop") {
+    if (!isAuthorized(url)) return sendJson(res, 401, { ok: false, error: "Unauthorized" });
+    stopLoop();
+    console.log(`Запит: ${nowFormatted} | IP: ${ip} | ${browser} / ${os} | action: ${action}`);
+    return sendJson(res, 200, { ok: true, updatedAt: new Date().toISOString(), text: "Опитування зупинено" });
+  }
+
+  if (action === "refresh") {
+    if (!isAuthorized(url)) return sendJson(res, 401, { ok: false, error: "Unauthorized" });
+    await pollInverters(true);
+    console.log(`Запит: ${nowFormatted} | IP: ${ip} | ${browser} / ${os} | action: ${action}`);
+    return sendJson(res, 200, { ok: true, updatedAt: state.updatedAt, text: "Дані оновлено" });
+  }
+    if (isApiPath || action === "ext" || action === "data") {
+    console.log(`API: ${nowFormatted} | IP: ${ip} | ${browser} / ${os}`);
     return sendJson(res, 200, {
       ok: true,
       updatedAt: state.updatedAt,
@@ -257,25 +345,7 @@ const server = http.createServer(async (req, res) => {
       inverters: state.inverters
     });
   }
-
-  if (action === "start") {
-    if (!isAuthorized(url)) return sendJson(res, 401, { ok: false, error: "Unauthorized" });
-    startLoop();
-    return sendJson(res, 200, { ok: true, updatedAt: new Date().toISOString(), text: "Опитування запущено" });
-  }
-
-  if (action === "stop") {
-    if (!isAuthorized(url)) return sendJson(res, 401, { ok: false, error: "Unauthorized" });
-    stopLoop();
-    return sendJson(res, 200, { ok: true, updatedAt: new Date().toISOString(), text: "Опитування зупинено" });
-  }
-
-  if (action === "refresh") {
-    if (!isAuthorized(url)) return sendJson(res, 401, { ok: false, error: "Unauthorized" });
-    await pollInverters(true);
-    return sendJson(res, 200, { ok: true, updatedAt: state.updatedAt, text: "Дані оновлено" });
-  }
-
+  console.log(`Запит: ${nowFormatted} | IP: ${ip} | ${browser} / ${os} | action: Unknown action`);
   return sendJson(res, 400, { ok: false, error: "Unknown action" });
 });
 
