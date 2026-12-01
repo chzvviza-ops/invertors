@@ -1791,7 +1791,7 @@
       renderConnectionStatus();
       refreshDashboard();
       appendEventLog('info', 'Синхронізація з API', 'Отримано ' + res.incomingCount + ' записів');
-      if (showToastFlag) showToast('Оновлено даних по інверторах (' + (res.syncedCount || res.incomingCount) + ') із Google Apps Script', 'success');
+      if (showToastFlag) showToast('Оновлено даних по інверторах (' + (res.syncedCount || res.incomingCount) + ')', 'success');
     } catch (err) {
       state.connectionState = 'error';
       state.lastSyncTime = Date.now();
