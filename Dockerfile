@@ -5,7 +5,7 @@ WORKDIR /app
 COPY package.json ./
 RUN npm install --omit=dev
 
-COPY server.js ./
+COPY server.js index.html ./
 
 ENV PORT=3001
 EXPOSE 3001
