@@ -26,7 +26,12 @@ function loadEnvFile(envPath = path.join(__dirname, ".env")) {
 }
 
 loadEnvFile();
-
+function formatKyivTime(date = new Date()) {
+  return date.toLocaleString("uk-UA", {
+    timeZone: "Europe/Kyiv",
+    hour12: false
+  });
+}
 function parseNames(raw) {
   if (!raw) return [];
   const trimmed = String(raw).trim();
@@ -234,7 +239,7 @@ async function pollInverters(force = false) {
 
     state.inverters = nextInverters;
     state.updatedAt = new Date().toISOString();
-    const nowFormatted = new Date().toLocaleString("uk-UA", { hour12: false });
+    const nowFormatted = formatKyivTime();
     console.log(`Luxpower опитано: ${nowFormatted} (інверторів: ${nextInverters.length})`);
   } finally {
     state.isPollingNow = false;
@@ -285,7 +290,7 @@ function serveIndexHtml(res) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const nowFormatted = new Date().toLocaleString("uk-UA", { hour12: false });
+  const nowFormatted = formatKyivTime();
   const url = new URL(req.url || "/", `http://localhost:${PORT}`);
   const pathname = url.pathname.replace(/\/+$/, "") || "/";
   const ip = getClientIp(req);
