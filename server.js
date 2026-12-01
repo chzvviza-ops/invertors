@@ -41,7 +41,22 @@ function parseNames(raw) {
   return trimmed.split(/[\n;]+/).map((s) => s.trim());
 }
 
+function getClientIp(req) {
+  const forwarded = req.headers["x-forwarded-for"];
+  if (typeof forwarded === "string" && forwarded.trim()) {
+    // Перша адреса у списку — реальний клієнт, далі йдуть проксі
+    return forwarded.split(",")[0].trim();
+  }
 
+  const realIp = req.headers["x-real-ip"];
+  if (typeof realIp === "string" && realIp.trim()) {
+    return realIp.trim();
+  }
+
+  const raw = req.socket?.remoteAddress || req.connection?.remoteAddress || "unknown";
+  // Прибираємо префікс IPv6-mapped IPv4 (наприклад "::ffff:192.168.1.10" -> "192.168.1.10")
+  return raw.startsWith("::ffff:") ? raw.slice(7) : raw;
+}
 
 const PORT = Number(process.env.PORT || 3001);
 const POLL_INTERVAL_SEC = Math.max(10, Number(process.env.POLL_INTERVAL_SEC || 65));
@@ -213,8 +228,9 @@ const server = http.createServer(async (req, res) => {
   const action = url.searchParams.get("action") || "ext";
 
   if (action === "ext" || action === "data") {
-	  const nowFormatted = new Date().toLocaleString("uk-UA", { hour12: false });
-	 console.log(`Запит: ${nowFormatted} action: ${action})`);
+    const nowFormatted = new Date().toLocaleString("uk-UA", { hour12: false });
+    const ip = getClientIp(req);
+    console.log(`Запит: ${nowFormatted} | IP: ${ip} | action: ${action}`);
     return sendJson(res, 200, {
       ok: true,
       updatedAt: state.updatedAt,
