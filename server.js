@@ -4,7 +4,38 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const MIME_TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon"
+};
 
+function serveStaticFile(res, filePath) {
+  const resolvedRoot = path.resolve(__dirname);
+  const resolvedTarget = path.resolve(filePath);
+
+  if (!resolvedTarget.startsWith(resolvedRoot + path.sep) && resolvedTarget !== resolvedRoot) {
+    return sendJson(res, 403, { ok: false, error: "Forbidden" });
+  }
+
+  if (!fs.existsSync(resolvedTarget) || !fs.statSync(resolvedTarget).isFile()) {
+    return false;
+  }
+
+  const ext = path.extname(resolvedTarget).toLowerCase();
+  const contentType = MIME_TYPES[ext] || "application/octet-stream";
+  res.writeHead(200, { "Content-Type": contentType });
+  fs.createReadStream(resolvedTarget).pipe(res);
+  return true;
+}
 function loadEnvFile(envPath = path.join(__dirname, ".env")) {
   if (!fs.existsSync(envPath)) return;
   const lines = fs.readFileSync(envPath, "utf8").replace(/^\uFEFF/, "").split(/\r?\n/);
@@ -24,7 +55,6 @@ function loadEnvFile(envPath = path.join(__dirname, ".env")) {
     process.env[key] = val;
   }
 }
-
 loadEnvFile();
 function formatKyivTime(date = new Date()) {
   return date.toLocaleString("uk-UA", {
@@ -296,7 +326,8 @@ const server = http.createServer(async (req, res) => {
   const ip = getClientIp(req);
   const browser = detectBrowser(req);
   const os = detectOs(req);
-  
+  const isApiPath = pathname === "/api";
+  const hasActionParam = url.searchParams.has("action");
   if (req.method === "OPTIONS") {
     res.writeHead(204, {
       "Access-Control-Allow-Origin": "*",
@@ -307,13 +338,27 @@ const server = http.createServer(async (req, res) => {
   }
 
   // Звичайний GET на / без ?action=... віддає index.html
-  if (req.method === "GET" && pathname === "/" && !url.searchParams.has("action")) {
+  if (req.method === "GET" && pathname === "/" && !hasActionParam) {
     console.log(`Запит: ${nowFormatted} | IP: ${ip} | ${browser} / ${os} | action: GET`);
-    return serveIndexHtml(res);
+    const served = serveStaticFile(res, path.join(__dirname, "index.html"));
+    if (!served) {
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("index.html not found");
+    }
+    return;
   }
 
-  const isApiPath = pathname === "/api";
-  const hasActionParam = url.searchParams.has("action");
+  // Статичні файли (style.css, front.min.js, front.js тощо)
+  if (req.method === "GET" && !isApiPath && !hasActionParam) {
+    const cleanRelPath = decodeURIComponent(pathname).replace(/^\/+/, "");
+    const candidatePath = path.join(__dirname, cleanRelPath);
+    if (serveStaticFile(res, candidatePath)) {
+      return;
+    }
+    return sendJson(res, 404, { ok: false, error: "Not found" });
+  }
+
+  
 
   if (!isApiPath && !hasActionParam) {
     return sendJson(res, 404, { ok: false, error: "Not found" });
