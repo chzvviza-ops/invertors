@@ -240,6 +240,7 @@ async function pollInverters(force = false) {
 
   if (!force && !state.pollActive) return;
   if (!LUX_USERNAME || !LUX_PASSWORD || SERIALS.length === 0) return;
+
   state.isPollingNow = true;
   try {
     let cookie = await loginLuxpower(false);
@@ -250,14 +251,33 @@ async function pollInverters(force = false) {
       const serialNumber = SERIALS[i];
       const name = NAMES[i] || `Інвертор ${i + 1}`;
 
-      let runtime = cookie ? await fetchRuntime(serialNumber, cookie) : null;
+      let runtime = null;
+      try {
+        runtime = cookie ? await fetchRuntime(serialNumber, cookie) : null;
 
-      if ((!runtime || runtime.success === false) && !refreshed) {
-        refreshed = true;
-        cookie = await loginLuxpower(true);
-        if (cookie) {
-          runtime = await fetchRuntime(serialNumber, cookie);
+        if ((!runtime || runtime.success === false) && !refreshed) {
+          refreshed = true;
+          cookie = await loginLuxpower(true);
+          if (cookie) {
+            runtime = await fetchRuntime(serialNumber, cookie);
+          }
         }
+      } catch (invErr) {
+        console.error(
+          `Помилка опитування інвертора ${name} (${serialNumber}):`,
+          invErr?.message || invErr
+        );
+        runtime = {
+          success: false,
+          error: invErr?.message || String(invErr)
+        };
+      }
+
+      if (!runtime || runtime.success === false) {
+        console.warn(
+          `Невдала відповідь від інвертора ${name} (${serialNumber}):`,
+          runtime?.error || "no_response"
+        );
       }
 
       nextInverters.push({
@@ -270,7 +290,12 @@ async function pollInverters(force = false) {
     state.inverters = nextInverters;
     state.updatedAt = new Date().toISOString();
     const nowFormatted = formatKyivTime();
-    console.log(`Luxpower опитано: ${nowFormatted} (інверторів: ${nextInverters.length})`);
+    const okCount = nextInverters.filter((item) => item.response?.success !== false).length;
+    console.log(
+      `Luxpower опитано: ${nowFormatted} (успішно: ${okCount}/${nextInverters.length})`
+    );
+  } catch (err) {
+    console.error("Критична помилка під час pollInverters:", err?.stack || err?.message || err);
   } finally {
     state.isPollingNow = false;
   }
