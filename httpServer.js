@@ -116,15 +116,6 @@ export function createAppServer() {
       const snapshot = getSnapshot();
       return sendJson(res, 200, { ok: true, updatedAt: snapshot.updatedAt, text: "Дані оновлено" });
     }
-
-    if (isApiPath || action === "ext" || action === "data") {
-      logRequest(req, "API");
-      const snapshot = getSnapshot();
-      return sendJson(res, 200, {
-        ok: true,
-        ...snapshot
-      });
-    }
 	if (action === "showlog") {
       if (!isAuthorized(url)) return sendJson(res, 401, { ok: false, error: "Unauthorized" });
       const sortOrder = url.searchParams.get("sort") === "asc" ? "asc" : "desc";
@@ -135,6 +126,16 @@ export function createAppServer() {
       });
       return res.end(html);
     }
+	  
+    if (isApiPath || action === "ext" || action === "data") {
+      logRequest(req, "API");
+      const snapshot = getSnapshot();
+      return sendJson(res, 200, {
+        ok: true,
+        ...snapshot
+      });
+    }
+
 
     logRequest(req, "Запит | action: Unknown action");
     return sendJson(res, 400, { ok: false, error: "Unknown action" });
