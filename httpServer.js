@@ -117,7 +117,7 @@ export function createAppServer() {
       return sendJson(res, 200, { ok: true, updatedAt: snapshot.updatedAt, text: "Дані оновлено" });
     }
 	if (action === "showlog") {
-      if (!isAuthorized(url)) return sendJson(res, 401, { ok: false, error: "Unauthorized" });
+      //if (!isAuthorized(url)) return sendJson(res, 401, { ok: false, error: "Unauthorized" });
       const sortOrder = url.searchParams.get("sort") === "asc" ? "asc" : "desc";
       const html = renderLogHtmlTable({ order: sortOrder });
       res.writeHead(200, {
