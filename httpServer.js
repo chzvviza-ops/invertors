@@ -119,14 +119,14 @@ export function createAppServer() {
 	if (action === "showlog") {
       //if (!isAuthorized(url)) return sendJson(res, 401, { ok: false, error: "Unauthorized" });
       const sortOrder = url.searchParams.get("sort") === "asc" ? "asc" : "desc";
-      const html = renderLogHtmlTable({ order: sortOrder });
+      const typeFilter = url.searchParams.get("type") || "all";
+      const html = renderLogHtmlTable({ order: sortOrder, typeFilter });
       res.writeHead(200, {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store"
       });
       return res.end(html);
     }
-	  
     if (isApiPath || action === "ext" || action === "data") {
       logRequest(req, "API");
       const snapshot = getSnapshot();
