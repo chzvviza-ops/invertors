@@ -160,7 +160,7 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
-/function getTypeBadgeMeta(type) {
+function getTypeBadgeMeta(type) {
   const normalized = String(type || "info").toLowerCase();
 
   if (normalized === "error") {
