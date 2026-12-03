@@ -6,7 +6,7 @@ import {
   NAMES,
   POLL_INTERVAL_SEC
 } from "./config.js";
-import { formatKyivTime } from "./logger.js";
+import { formatKyivTime, writeLog } from "./logger.js";
 
 const state = {
   pollActive: true,
@@ -48,6 +48,10 @@ async function loginLuxpower(forceRefresh = false) {
   if (!cookieStr) {
     state.cookie = null;
     state.cookieExpiresAt = 0;
+    writeLog({
+      event: "Не вдалося отримати cookie авторизації Luxpower",
+      type: "error"
+    });
     return null;
   }
 
@@ -100,21 +104,31 @@ export async function pollInverters(force = false) {
           }
         }
       } catch (invErr) {
+        const errMsg = invErr?.message || String(invErr);
         console.error(
           `Помилка опитування інвертора ${name} (${serialNumber}):`,
-          invErr?.message || invErr
+          errMsg
         );
+        writeLog({
+          event: `Помилка опитування інвертора ${name} (${serialNumber}): ${errMsg}`,
+          type: "error"
+        });
         runtime = {
           success: false,
-          error: invErr?.message || String(invErr)
+          error: errMsg
         };
       }
 
       if (!runtime || runtime.success === false) {
+        const failReason = runtime?.error || "no_response";
         console.warn(
           `Невдала відповідь від інвертора ${name} (${serialNumber}):`,
-          runtime?.error || "no_response"
+          failReason
         );
+        writeLog({
+          event: `Невдала відповідь від інвертора ${name} (${serialNumber}): ${failReason}`,
+          type: "warning"
+        });
       }
 
       nextInverters.push({
@@ -132,7 +146,12 @@ export async function pollInverters(force = false) {
       `Luxpower опитано: ${nowFormatted} (успішно: ${okCount}/${nextInverters.length})`
     );
   } catch (err) {
-    console.error("Критична помилка під час pollInverters:", err?.stack || err?.message || err);
+    const errMsg = err?.message || String(err);
+    console.error("Критична помилка під час pollInverters:", err?.stack || errMsg);
+    writeLog({
+      event: `Критична помилка опитування Luxpower: ${errMsg}`,
+      type: "error"
+    });
   } finally {
     state.isPollingNow = false;
   }
@@ -141,6 +160,10 @@ export async function pollInverters(force = false) {
 export function startLoop() {
   stopLoop();
   state.pollActive = true;
+  writeLog({
+    event: `Запущено цикл опитування інверторів (інтервал: ${POLL_INTERVAL_SEC} сек)`,
+    type: "system"
+  });
   pollInverters(true);
   state.timerId = setInterval(() => {
     pollInverters(false);
@@ -148,10 +171,17 @@ export function startLoop() {
 }
 
 export function stopLoop() {
+  const wasActive = state.pollActive;
   state.pollActive = false;
   if (state.timerId) {
     clearInterval(state.timerId);
     state.timerId = null;
+  }
+  if (wasActive) {
+    writeLog({
+      event: "Зупинено цикл опитування інверторів",
+      type: "system"
+    });
   }
 }
 

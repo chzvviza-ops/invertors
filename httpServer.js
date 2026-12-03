@@ -2,7 +2,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { PORT, CONTROL_TOKEN, ROOT_DIR } from "./config.js";
-import { logRequest } from "./logger.js";
+import { logRequest, renderLogHtmlTable } from "./logger.js";
 import { startLoop, stopLoop, pollInverters, getSnapshot } from "./luxpowerClient.js";
 
 const MIME_TYPES = {
@@ -124,6 +124,16 @@ export function createAppServer() {
         ok: true,
         ...snapshot
       });
+    }
+	if (action === "showlog") {
+      if (!isAuthorized(url)) return sendJson(res, 401, { ok: false, error: "Unauthorized" });
+      const sortOrder = url.searchParams.get("sort") === "asc" ? "asc" : "desc";
+      const html = renderLogHtmlTable({ order: sortOrder });
+      res.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store"
+      });
+      return res.end(html);
     }
 
     logRequest(req, "Запит | action: Unknown action");
