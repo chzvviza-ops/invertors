@@ -1,6 +1,4 @@
-export const MAX_LOG_ENTRIES = 5000;
-
-// Об'єкт логу з масивом записів (максимум 5000 елементів)
+export const MAX_LOG_ENTRIES = 500;
 export const Log = {
   maxEntries: MAX_LOG_ENTRIES,
   entries: []
